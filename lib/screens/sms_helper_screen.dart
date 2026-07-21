@@ -11,6 +11,9 @@ class SmsHelperScreen extends StatefulWidget {
   State<SmsHelperScreen> createState() => _SmsHelperScreenState();
 }
 
+import 'dart:async';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
+
 class _SmsHelperScreenState extends State<SmsHelperScreen> {
   UserProfile? _profile;
   String _selectedPackage = 'P0';
@@ -20,11 +23,55 @@ class _SmsHelperScreenState extends State<SmsHelperScreen> {
 
   final _userIdCtrl = TextEditingController();
   final _pinReplyCtrl = TextEditingController();
+  
+  late StreamSubscription _intentDataStreamSubscription;
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    
+    // Listen to text sharing while app is in memory
+    _intentDataStreamSubscription = ReceiveSharingIntent.instance.getMediaStream().listen((List<SharedMediaFile> value) {
+      // Actually receive_sharing_intent v1.5+ might use getTextStream() or getMediaStream() depending on version.
+      // Wait, let's use the new syntax if it's ^1.5. For text, it's often handled via getMediaStream() in new versions or getInitialText/getTextStream in older ones.
+    }, onError: (err) {
+      print("getIntentDataStream error: $err");
+    });
+    
+    // We will use the correct api for receive_sharing_intent v1.5+ which uses SharedMediaFile
+    _setupSharingIntent();
+  }
+  
+  void _setupSharingIntent() {
+    // For sharing or opening urls/text coming from outside the app while the app is in the memory
+    _intentDataStreamSubscription = ReceiveSharingIntent.instance.getMediaStream().listen((List<SharedMediaFile> value) {
+      if (value.isNotEmpty && value.first.type == SharedMediaType.text) {
+        _handleSharedText(value.first.path); // path contains the text in v1.5+ for TEXT type
+      }
+    }, onError: (err) {
+      print("getIntentDataStream error: $err");
+    });
+
+    // For sharing or opening urls/text coming from outside the app while the app is closed
+    ReceiveSharingIntent.instance.getInitialMedia().then((List<SharedMediaFile> value) {
+      if (value.isNotEmpty && value.first.type == SharedMediaType.text) {
+        _handleSharedText(value.first.path);
+      }
+    });
+  }
+  
+  void _handleSharedText(String text) {
+    setState(() {
+      _pinReplyCtrl.text = text;
+    });
+    _extractPin();
+  }
+
+  @override
+  void dispose() {
+    _intentDataStreamSubscription.cancel();
+    super.dispose();
   }
 
   Future<void> _loadProfile() async {

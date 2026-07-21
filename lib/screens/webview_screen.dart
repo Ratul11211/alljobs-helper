@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/local_storage_service.dart';
+import '../models/user_profile.dart';
+import '../models/applied_job.dart';
 
 class WebViewScreen extends StatefulWidget {
   final String url;
@@ -13,16 +17,15 @@ class WebViewScreen extends StatefulWidget {
 }
 
 class _WebViewScreenState extends State<WebViewScreen> {
-  late final WebViewController _controller;
+  InAppWebViewController? _webViewController;
   bool _isLoading = true;
-  String _currentUrl = '';
   double _loadingProgress = 0;
+  UserProfile? _profile;
 
   // JavaScript to hide unwanted navbar elements
   static const String _navbarHideJs = '''
     (function() {
       function hideElements() {
-        // Hide Become Premium button
         document.querySelectorAll('a, button').forEach(function(el) {
           var text = el.textContent.trim().toLowerCase();
           var href = el.getAttribute('href') || '';
@@ -41,24 +44,12 @@ class _WebViewScreenState extends State<WebViewScreen> {
             el.style.visibility = 'hidden';
           }
         });
-        
-        // Auto-click "No" on premium popup if present
-        document.querySelectorAll('button, input[type="radio"]').forEach(function(el) {
-          var text = el.textContent.trim().toLowerCase();
-          var val = el.value ? el.value.toLowerCase() : '';
-          if ((text === 'no' || val === 'no' || text === 'না') && 
-              el.closest('[class*="modal"], [class*="popup"], [class*="dialog"]')) {
-            el.click();
-          }
-        });
       }
       
       hideElements();
-      // Run again after dynamic content loads
       setTimeout(hideElements, 1000);
       setTimeout(hideElements, 2000);
       
-      // Watch for new elements
       var observer = new MutationObserver(hideElements);
       observer.observe(document.body, { childList: true, subtree: true });
     })();
@@ -67,56 +58,79 @@ class _WebViewScreenState extends State<WebViewScreen> {
   @override
   void initState() {
     super.initState();
-    _currentUrl = widget.url;
+    _loadProfile();
+  }
 
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setUserAgent(
-          'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36')
-      ..setNavigationDelegate(NavigationDelegate(
-        onProgress: (progress) {
-          setState(() => _loadingProgress = progress / 100);
-        },
-        onPageStarted: (url) {
-          setState(() {
-            _isLoading = true;
-            _currentUrl = url;
-          });
-        },
-        onPageFinished: (url) {
-          setState(() {
-            _isLoading = false;
-            _currentUrl = url;
-          });
-          // Inject JS to hide nav elements
-          _controller.runJavaScript(_navbarHideJs);
+  Future<void> _loadProfile() async {
+    final profile = await LocalStorageService().loadProfile();
+    setState(() {
+      _profile = profile;
+    });
+  }
 
-          // Intercept PDF links
-          _controller.runJavaScript('''
-            document.querySelectorAll('a[href*=".pdf"], a[href*="PDF"]').forEach(function(a) {
-              a.addEventListener('click', function(e) {
-                e.preventDefault();
-                var pdfUrl = a.href;
-                var viewerUrl = 'https://docs.google.com/viewer?url=' + encodeURIComponent(pdfUrl) + '&embedded=true';
-                window.location.href = viewerUrl;
-              });
-            });
-          ''');
-        },
-        onNavigationRequest: (request) {
-          // Intercept PDF URLs and redirect to Google Docs Viewer
-          if (request.url.toLowerCase().endsWith('.pdf') ||
-              request.url.contains('/pdf/') ||
-              request.url.contains('download=pdf')) {
-            final viewerUrl =
-                'https://docs.google.com/viewer?url=${Uri.encodeComponent(request.url)}&embedded=true';
-            _controller.loadRequest(Uri.parse(viewerUrl));
-            return NavigationDecision.prevent;
+  String _generateAutofillJs() {
+    if (_profile == null) return '';
+    
+    // Very basic heuristic autofill for Teletalk forms
+    return '''
+      (function() {
+        function fill(selectors, value) {
+          if (!value) return;
+          for (var i = 0; i < selectors.length; i++) {
+            var el = document.querySelector(selectors[i]);
+            if (el && !el.value) {
+              el.value = value;
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              el.dispatchEvent(new Event('change', { bubbles: true }));
+              break;
+            }
           }
-          return NavigationDecision.navigate;
-        },
-      ))
-      ..loadRequest(Uri.parse(widget.url));
+        }
+        
+        // Map profile fields to common Teletalk form IDs/Names
+        fill(['input[name="ApplicantName"]', 'input[name="name"]', '#name'], "${_profile!.name}");
+        fill(['input[name="FatherName"]', 'input[name="father_name"]', '#father_name'], "${_profile!.fatherName}");
+        fill(['input[name="MotherName"]', 'input[name="mother_name"]', '#mother_name'], "${_profile!.motherName}");
+        fill(['input[name="MobileNumber"]', 'input[name="mobile"]', '#mobile'], "${_profile!.phone}");
+        fill(['input[name="Email"]', 'input[name="email"]', '#email'], "${_profile!.email}");
+        fill(['input[name="NationalId"]', 'input[name="nid"]', '#nid'], "${_profile!.nid}");
+        
+        // Setup file input tracker
+        window._lastClickedFileInput = '';
+        document.querySelectorAll('input[type="file"]').forEach(function(input) {
+          input.addEventListener('click', function(e) {
+            window._lastClickedFileInput = input.id || input.name || '';
+          });
+        });
+      })();
+    ''';
+  }
+
+  void _saveAsAppliedJob() async {
+    final orgCodeMatch = RegExp(r'alljobs\.teletalk\.com\.bd/([^/]+)').firstMatch(widget.url);
+    final orgCode = orgCodeMatch != null ? orgCodeMatch.group(1)!.toUpperCase() : 'UNKNOWN';
+    
+    final newJob = AppliedJob(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      orgName: widget.title,
+      orgCode: orgCode,
+      postName: 'Applied Position',
+      appliedDate: DateTime.now(),
+    );
+    
+    final storage = LocalStorageService();
+    final jobs = await storage.loadAppliedJobs();
+    jobs.add(newJob);
+    await storage.saveAppliedJobs(jobs);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ জবটি "আমার জবস" লিস্টে সেভ হয়েছে!'),
+          backgroundColor: Color(0xFF1B6B3A),
+        ),
+      );
+    }
   }
 
   @override
@@ -146,8 +160,13 @@ class _WebViewScreenState extends State<WebViewScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.bookmark_add_outlined),
+            tooltip: 'Applied Job হিসেবে সেভ করুন',
+            onPressed: _saveAsAppliedJob,
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => _controller.reload(),
+            onPressed: () => _webViewController?.reload(),
           ),
         ],
         bottom: _isLoading
@@ -162,7 +181,81 @@ class _WebViewScreenState extends State<WebViewScreen> {
               )
             : null,
       ),
-      body: WebViewWidget(controller: _controller),
+      body: InAppWebView(
+        initialUrlRequest: URLRequest(url: WebUri(widget.url)),
+        initialSettings: InAppWebViewSettings(
+          javaScriptEnabled: true,
+          useShouldOverrideUrlLoading: true,
+          mediaPlaybackRequiresUserGesture: false,
+          userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36',
+        ),
+        onWebViewCreated: (controller) {
+          _webViewController = controller;
+        },
+        onLoadStart: (controller, url) {
+          setState(() {
+            _isLoading = true;
+          });
+        },
+        onLoadStop: (controller, url) async {
+          setState(() {
+            _isLoading = false;
+          });
+          
+          await controller.evaluateJavascript(source: _navbarHideJs);
+          await controller.evaluateJavascript(source: _generateAutofillJs());
+        },
+        onProgressChanged: (controller, progress) {
+          setState(() {
+            _loadingProgress = progress / 100;
+          });
+        },
+        shouldOverrideUrlLoading: (controller, navigationAction) async {
+          var uri = navigationAction.request.url!;
+          
+          if (uri.toString().toLowerCase().endsWith('.pdf') || uri.toString().contains('/pdf/')) {
+            // Forward PDFs to external browser or viewer
+            final viewerUrl = 'https://docs.google.com/viewer?url=${Uri.encodeComponent(uri.toString())}&embedded=true';
+            await controller.loadUrl(urlRequest: URLRequest(url: WebUri(viewerUrl)));
+            return NavigationActionPolicy.CANCEL;
+          }
+          
+          if (!["http", "https", "file", "chrome", "data", "javascript", "about"].contains(uri.scheme)) {
+            if (await canLaunchUrl(uri)) {
+              await launchUrl(uri);
+              return NavigationActionPolicy.CANCEL;
+            }
+          }
+          return NavigationActionPolicy.ALLOW;
+        },
+        // Auto file chooser
+        onShowFileChooser: (controller, request) async {
+          // Find out which input was clicked using our JS variable
+          final jsResult = await controller.evaluateJavascript(source: 'window._lastClickedFileInput;');
+          final inputName = jsResult?.toString().toLowerCase() ?? '';
+          
+          if (_profile != null) {
+            if ((inputName.contains('photo') || inputName.contains('pic') || inputName.contains('image')) && 
+                _profile!.photoPath != null && _profile!.photoPath!.isNotEmpty) {
+              return ShowFileChooserResponse(
+                action: ShowFileChooserAction.HANDLED,
+                filePaths: [_profile!.photoPath!],
+              );
+            }
+            
+            if ((inputName.contains('sign') || inputName.contains('sig')) && 
+                _profile!.signaturePath != null && _profile!.signaturePath!.isNotEmpty) {
+              return ShowFileChooserResponse(
+                action: ShowFileChooserAction.HANDLED,
+                filePaths: [_profile!.signaturePath!],
+              );
+            }
+          }
+          
+          // Let the user pick manually if no match or no profile data (returns null to use default system picker)
+          return null;
+        },
+      ),
     );
   }
 }

@@ -3,9 +3,17 @@ import 'package:google_fonts/google_fonts.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/home_screen.dart';
 
+import 'screens/login_screen.dart';
+
 class AlljobsHelperApp extends StatelessWidget {
   final bool isOnboarded;
-  const AlljobsHelperApp({super.key, required this.isOnboarded});
+  final bool isLoggedIn;
+  
+  const AlljobsHelperApp({
+    super.key, 
+    required this.isOnboarded,
+    required this.isLoggedIn,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -30,8 +38,11 @@ class AlljobsHelperApp extends StatelessWidget {
           ),
         ),
       ),
-      home: isOnboarded ? const HomeScreen() : const OnboardingScreen(),
+      home: !isLoggedIn 
+          ? const LoginScreen() 
+          : (isOnboarded ? const HomeScreen() : const OnboardingScreen()),
       routes: {
+        '/login': (context) => const LoginScreen(),
         '/home': (context) => const HomeScreen(),
         '/onboarding': (context) => const OnboardingScreen(),
       },

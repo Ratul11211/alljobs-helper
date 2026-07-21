@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "703378453078",
+    "project_id": "alljobs-helper-app",
+    "storage_bucket": "alljobs-helper-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:703378453078:android:d04c28f988cd9dad7281f7",
+        "android_client_info": {
+          "package_name": "com.alljobshelper.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAuIAeZgboMMkDsBT9AF9oOpXi7zmzSXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

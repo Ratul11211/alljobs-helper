@@ -10,7 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.6
-  webview_flutter: ^4.4.2
+  flutter_inappwebview: ^6.0.0
   shared_preferences: ^2.2.2
   google_fonts: ^6.1.0
   image_picker: ^1.0.7
@@ -19,6 +19,10 @@ dependencies:
   url_launcher: ^6.2.5
   flutter_svg: ^2.0.9
   cached_network_image: ^3.3.1
+  firebase_core: ^2.24.2
+  firebase_auth: ^4.15.3
+  cloud_firestore: ^4.14.0
+  firebase_storage: ^11.5.6
 
 dev_dependencies:
   flutter_test:

@@ -5,6 +5,7 @@ import '../models/user_profile.dart';
 import 'webview_screen.dart';
 import 'profile_screen.dart';
 import 'sms_helper_screen.dart';
+import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -32,6 +33,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final pages = [
       _JobLibraryPage(profile: _profile),
+      const NotificationsScreen(),
       ProfileScreen(onSaved: _loadProfile),
       const SmsHelperScreen(),
     ];
@@ -49,6 +51,12 @@ class _HomeScreenState extends State<HomeScreen> {
             selectedIcon: const Icon(Icons.library_books,
                 color: Color(0xFF1B6B3A)),
             label: 'জব লাইব্রেরি',
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.notifications_outlined),
+            selectedIcon: const Icon(Icons.notifications,
+                color: Color(0xFF1B6B3A)),
+            label: 'নোটিফিকেশন',
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline),
